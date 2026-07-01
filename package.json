@@ -7,6 +7,7 @@
     "build": "tsc -p tsconfig.json",
     "test": "jest",
     "start": "node dist/index.js",
+    "start:prod": "pm2 start dist/index.js --name \"verde-acqua-cron\"",
     "dev": "ts-node src/index.ts"
   },
   "dependencies": {
