@@ -6,7 +6,11 @@ export type NotificationCronJobName =
   | 'no-reading'
   | 'deliver-push'
   | 'deliver-whatsapp'
-  | 'evaluate-reading-incidents' | 'deliver-reading-incidents' | 'evaluate-offers' | 'deliver-offers';
+  | 'process-whatsapp-readings'
+  | 'evaluate-reading-incidents'
+  | 'deliver-reading-incidents'
+  | 'evaluate-offers'
+  | 'deliver-offers';
 
 export type NotificationCronJob = {
   name: NotificationCronJobName;
@@ -26,6 +30,11 @@ export type CronRuntimeConfig = {
     noReading: { cronExpression: string; enabled: boolean; timeoutMs: number };
     deliverPush: { cronExpression: string; enabled: boolean; timeoutMs: number };
     deliverWhatsapp: {
+      cronExpression: string;
+      enabled: boolean;
+      timeoutMs: number;
+    };
+    processWhatsappReadings: {
       cronExpression: string;
       enabled: boolean;
       timeoutMs: number;
@@ -171,6 +180,11 @@ export function createCronRuntimeConfig(
           env,
         ),
       },
+      processWhatsappReadings: {
+        cronExpression: env.WHATSAPP_READING_CRON || '*/10 * * * * *',
+        enabled: getBooleanEnv('ENABLE_WHATSAPP_READING_JOB', false, env),
+        timeoutMs: getNumberEnv('WHATSAPP_READING_TIMEOUT_MS', 120000, env),
+      },
     },
   };
 }
@@ -199,6 +213,13 @@ export function buildJobRegistry(
       cronExpression: config.jobs.deliverWhatsapp.cronExpression,
       enabled: config.jobs.deliverWhatsapp.enabled,
       timeoutMs: config.jobs.deliverWhatsapp.timeoutMs,
+    },
+    {
+      name: 'process-whatsapp-readings',
+      path: '/api/notifications/internal/jobs/process-whatsapp-readings',
+      cronExpression: config.jobs.processWhatsappReadings.cronExpression,
+      enabled: config.jobs.processWhatsappReadings.enabled,
+      timeoutMs: config.jobs.processWhatsappReadings.timeoutMs,
     },
     ...config.pilotJobs,
   ];

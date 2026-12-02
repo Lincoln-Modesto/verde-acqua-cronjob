@@ -5,55 +5,67 @@ import {
 } from './index';
 
 describe('notification-cron job registry', () => {
-  beforeEach(() => {
-    delete process.env.NO_READING_CRON;
-    delete process.env.DELIVER_PUSH_CRON;
-    delete process.env.DELIVER_WHATSAPP_CRON;
-    delete process.env.ENABLE_NO_READING_JOB;
-    delete process.env.ENABLE_DELIVER_PUSH_JOB;
-    delete process.env.ENABLE_DELIVER_WHATSAPP_JOB;
-    delete process.env.TIMEZONE;
-    delete process.env.INTERNAL_SERVICE_SECRET;
-  });
+  const baseEnv = {
+    API_BASE_URL: 'https://fixture.invalid',
+    INTERNAL_SERVICE_NAME: 'notification-cron',
+    INTERNAL_SERVICE_SECRET: 'test-secret',
+  };
 
-  it('schedules shadow evaluations at 08h São Paulo and keeps new delivery jobs off until activated', () => {
-    process.env.API_BASE_URL = 'http://localhost:3000';
-    process.env.INTERNAL_SERVICE_NAME = 'notification-cron';
-    process.env.INTERNAL_SERVICE_SECRET = 'super-secret';
-    process.env.NO_READING_CRON = '0 8 * * *';
-    process.env.DELIVER_PUSH_CRON = '*/10 * * * *';
-    process.env.DELIVER_WHATSAPP_CRON = '*/15 * * * *';
-    process.env.ENABLE_NO_READING_JOB = 'true';
-    process.env.ENABLE_DELIVER_PUSH_JOB = 'true';
-    process.env.ENABLE_DELIVER_WHATSAPP_JOB = 'false';
-
-    const config = createCronRuntimeConfig();
+  it('preserves production routes, shadow schedules and default delivery gates', () => {
+    const config = createCronRuntimeConfig(baseEnv);
     const jobs = buildJobRegistry(config);
 
-    expect(jobs).toHaveLength(7);
-    expect(jobs.map((job) => job.name)).toEqual([
-      'no-reading',
-      'deliver-push',
-      'deliver-whatsapp',
-      'evaluate-reading-incidents', 'deliver-reading-incidents', 'evaluate-offers', 'deliver-offers',
-    ]);
-    expect(jobs.map((job) => job.enabled)).toEqual([true, true, false, true, false, true, false]);
-    expect(jobs.find(j => j.name === 'evaluate-reading-incidents' as string)?.cronExpression).toBe('0 8 * * *');
     expect(config.timezone).toBe('America/Sao_Paulo');
+    expect(jobs.map(job => [job.name, job.path, job.cronExpression, job.enabled, job.timeoutMs])).toEqual([
+      ['no-reading', '/api/notifications/internal/jobs/no-reading', '0 8 * * *', true, 30000],
+      ['deliver-push', '/api/notifications/internal/jobs/deliver-push', '*/15 * * * *', true, 30000],
+      ['deliver-whatsapp', '/api/notifications/internal/jobs/deliver-whatsapp', '*/30 * * * *', false, 30000],
+      ['process-whatsapp-readings', '/api/notifications/internal/jobs/process-whatsapp-readings', '*/10 * * * * *', false, 120000],
+      ['evaluate-reading-incidents', '/api/notifications/internal/jobs/evaluate-reading-incidents', '0 8 * * *', true, 120000],
+      ['deliver-reading-incidents', '/api/notifications/internal/jobs/deliver-reading-incidents', '*/5 * * * *', false, 120000],
+      ['evaluate-offers', '/api/offers/internal/jobs/evaluate', '15 8 * * *', true, 120000],
+      ['deliver-offers', '/api/offers/internal/jobs/deliver', '*/10 * * * *', false, 120000],
+    ]);
+  });
+
+  it('can enable the deployed WhatsApp capture independently of roadmap delivery', () => {
+    const jobs = buildJobRegistry(createCronRuntimeConfig({
+      ...baseEnv,
+      ENABLE_WHATSAPP_READING_JOB: 'true',
+      WHATSAPP_READING_CRON: '*/20 * * * * *',
+      WHATSAPP_READING_TIMEOUT_MS: '90000',
+    }));
+
+    expect(jobs.find(job => job.name === 'process-whatsapp-readings')).toMatchObject({
+      enabled: true, cronExpression: '*/20 * * * * *', timeoutMs: 90000,
+    });
+    expect(jobs.filter(job => job.enabled).map(job => job.name)).toEqual([
+      'no-reading', 'deliver-push', 'process-whatsapp-readings', 'evaluate-reading-incidents', 'evaluate-offers',
+    ]);
+  });
+
+  it('allows independent pilot delivery, schedule and timeout overrides', () => {
+    const jobs = buildJobRegistry(createCronRuntimeConfig({
+      ...baseEnv,
+      ENABLE_DELIVER_OFFERS_JOB: 'on',
+      ENABLE_DELIVER_READING_INCIDENTS_JOB: 'true',
+      DELIVER_OFFERS_CRON: '*/8 * * * *',
+      DELIVER_READING_INCIDENTS_TIMEOUT_MS: '60000',
+    }));
+
+    expect(jobs.find(job => job.name === 'deliver-offers')).toMatchObject({ enabled: true, cronExpression: '*/8 * * * *' });
+    expect(jobs.find(job => job.name === 'deliver-reading-incidents')).toMatchObject({ enabled: true, timeoutMs: 60000 });
+    expect(jobs.find(job => job.name === 'process-whatsapp-readings')?.enabled).toBe(false);
   });
 
   it('keeps the HMAC signature contract stable for internal API calls', () => {
-    process.env.INTERNAL_SERVICE_SECRET = 'super-secret';
-
-    const signature = buildSignature(
-      'notification-cron',
+    expect(buildSignature(
+      baseEnv.INTERNAL_SERVICE_NAME,
       '1717330800000',
       'POST',
       '/api/notifications/internal/jobs/deliver-push',
       {},
-      'super-secret',
-    );
-
-    expect(signature).toMatch(/^[a-f0-9]{64}$/);
+      baseEnv.INTERNAL_SERVICE_SECRET,
+    )).toBe('742d7afea0583f44789e90c96736ec9909ea8d59d7a0dd506cc672f9c9511268');
   });
 });
