@@ -4,6 +4,10 @@ Cron dedicado a orquestrar jobs internos de notificacao do Verde Acqua. Ele nao 
 
 ## Jobs
 
+- O piloto avalia ocorrências às 08h de São Paulo e as ofertas às 08h15. A API seleciona as empresas habilitadas. A avaliação preserva o primeiro dia observado de cada medidor.
+- Os jobs `deliver-reading-incidents` e `deliver-offers` começam desativados. A configuração `ENABLE_DELIVER_READING_INCIDENTS_JOB` ou `ENABLE_DELIVER_OFFERS_JOB` controla o respectivo job. A API também valida a habilitação da empresa antes de enviar.
+- A API usa `CANONICAL_READING_COMPANY_IDS` e `READING_ALERT_COMPANY_IDS` para avaliar o piloto. `READING_ALERT_DELIVERY_COMPANY_IDS` habilita entregas. O template aprovado de WhatsApp usa `READING_ALERT_WHATSAPP_CONTENT_SID` com nome do medidor ou grupo, data prevista e dias em atraso nas variáveis 1, 2 e 3. O e-mail de CS vem da configuração de alertas da empresa.
+
 - `no-reading`
   Chama `POST /api/notifications/internal/jobs/no-reading` para gerar alertas de ativos sem leitura com base em `noReadingDays`.
 - `deliver-push`

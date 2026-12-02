@@ -16,7 +16,7 @@ describe('notification-cron job registry', () => {
     delete process.env.INTERNAL_SERVICE_SECRET;
   });
 
-  it('builds the three orchestrated notification jobs from environment config', () => {
+  it('schedules shadow evaluations at 08h São Paulo and keeps new delivery jobs off until activated', () => {
     process.env.API_BASE_URL = 'http://localhost:3000';
     process.env.INTERNAL_SERVICE_NAME = 'notification-cron';
     process.env.INTERNAL_SERVICE_SECRET = 'super-secret';
@@ -30,13 +30,16 @@ describe('notification-cron job registry', () => {
     const config = createCronRuntimeConfig();
     const jobs = buildJobRegistry(config);
 
-    expect(jobs).toHaveLength(3);
+    expect(jobs).toHaveLength(7);
     expect(jobs.map((job) => job.name)).toEqual([
       'no-reading',
       'deliver-push',
       'deliver-whatsapp',
+      'evaluate-reading-incidents', 'deliver-reading-incidents', 'evaluate-offers', 'deliver-offers',
     ]);
-    expect(jobs.map((job) => job.enabled)).toEqual([true, true, false]);
+    expect(jobs.map((job) => job.enabled)).toEqual([true, true, false, true, false, true, false]);
+    expect(jobs.find(j => j.name === 'evaluate-reading-incidents' as string)?.cronExpression).toBe('0 8 * * *');
+    expect(config.timezone).toBe('America/Sao_Paulo');
   });
 
   it('keeps the HMAC signature contract stable for internal API calls', () => {

@@ -5,7 +5,8 @@ import cron from 'node-cron';
 export type NotificationCronJobName =
   | 'no-reading'
   | 'deliver-push'
-  | 'deliver-whatsapp';
+  | 'deliver-whatsapp'
+  | 'evaluate-reading-incidents' | 'deliver-reading-incidents' | 'evaluate-offers' | 'deliver-offers';
 
 export type NotificationCronJob = {
   name: NotificationCronJobName;
@@ -20,6 +21,7 @@ export type CronRuntimeConfig = {
   internalServiceName: string;
   internalServiceSecret: string;
   timezone: string;
+  pilotJobs: NotificationCronJob[];
   jobs: {
     noReading: { cronExpression: string; enabled: boolean; timeoutMs: number };
     deliverPush: { cronExpression: string; enabled: boolean; timeoutMs: number };
@@ -130,6 +132,17 @@ export function createCronRuntimeConfig(
     internalServiceName: getRequiredEnv('INTERNAL_SERVICE_NAME', env),
     internalServiceSecret: getRequiredEnv('INTERNAL_SERVICE_SECRET', env),
     timezone: env.TIMEZONE || 'America/Sao_Paulo',
+    pilotJobs: ([
+      ['evaluate-reading-incidents', 'notifications', '0 8 * * *', true],
+      ['deliver-reading-incidents', 'notifications', '*/5 * * * *', false],
+      ['evaluate-offers', 'offers', '15 8 * * *', true],
+      ['deliver-offers', 'offers', '*/10 * * * *', false],
+    ] as const).map(([name, resource, defaultSchedule, defaultEnabled]) => {
+      const key = name.toUpperCase().replace(/-/g, '_');
+      const job = name.endsWith('-offers') ? name.split('-')[0] : name;
+      return { name, path: '/api/' + resource + '/internal/jobs/' + job, cronExpression: env[key + '_CRON'] || defaultSchedule,
+        enabled: getBooleanEnv('ENABLE_' + key + '_JOB', defaultEnabled, env), timeoutMs: getNumberEnv(key + '_TIMEOUT_MS', 120_000, env) };
+    }),
     jobs: {
       noReading: {
         cronExpression: env.NO_READING_CRON || '0 8 * * *',
@@ -187,6 +200,7 @@ export function buildJobRegistry(
       enabled: config.jobs.deliverWhatsapp.enabled,
       timeoutMs: config.jobs.deliverWhatsapp.timeoutMs,
     },
+    ...config.pilotJobs,
   ];
 }
 
